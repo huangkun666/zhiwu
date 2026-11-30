@@ -310,6 +310,7 @@ notesRouter.post('/import', upload.array('files', 30), async (req, res) => {
   const categoryId = req.body?.categoryId ? String(req.body.categoryId) : null;
   const compact = req.body?.view === 'compact';
   const skipImageOcr = req.body?.ocrImages === 'false';
+  const extractKnowledge = req.body?.extractKnowledge === 'true';
   let extraTags: string[] = [];
   if (req.body?.tags) {
     try {
@@ -368,7 +369,7 @@ notesRouter.post('/import', upload.array('files', 30), async (req, res) => {
         );
         syncNoteFts(id, parsed.title, parsed.content, extraTags);
         logStudyActivity('note_import', id);
-        initializeNoteKnowledge(id);
+        if (extractKnowledge) initializeNoteKnowledge(id);
         if (compact) return { id, title: parsed.title, category_id: category, source_filename: originalName };
         return formatNote(getNoteRow(id));
       });
@@ -384,7 +385,7 @@ notesRouter.post('/import', upload.array('files', 30), async (req, res) => {
     return res.status(400).json({ error: warnings.join('；') });
   }
 
-  scheduleKnowledge(imported.map(({ id }) => id));
+  if (extractKnowledge) scheduleKnowledge(imported.map(({ id }) => id));
   res.status(201).json({ imported, warnings });
 });
 
@@ -484,8 +485,6 @@ notesRouter.post('/:id/ocr', async (req, res) => {
       return getNoteRow(note.id);
     });
     if (!updated) return res.status(404).json({ error: '笔记不存在' });
-    initializeNoteKnowledge(note.id);
-    scheduleKnowledge([note.id]);
     res.json(formatNote(updated));
   } catch (err: any) {
     res.status(400).json({ error: err?.message || '图片识别失败' });

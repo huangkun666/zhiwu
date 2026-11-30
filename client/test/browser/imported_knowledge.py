@@ -15,8 +15,10 @@ ALIAS = "通电啥时候能测"
 class KnowledgeModel:
     def __init__(self):
         self.errors = []
+        self.extraction_requests = 0
 
     def extract(self, body):
+        self.extraction_requests += 1
         blocks = json.loads(body["messages"][1]["content"])["blocks"]
         return json.dumps(dict(points=[
             dict(title=TITLE, aliases=[ALIAS], answer="预热 30 分钟后开始测量。",
@@ -56,12 +58,35 @@ class KnowledgeImportBrowserTest(TutorBrowserTest):
                 settings.providers.find(p => p.id === 'local').baseUrl = baseUrl;
                 await api.saveSettings({...settings, activeProviderId: 'local'});
             }""", self.model_origin)
-            page.get_by_role("button", name=re.compile(r"^导入(笔记)?$")).first.click()
-            page.locator('input[type="file"]').first.set_input_files(
-                {"name": "验收手册.pdf", "mimeType": "application/pdf", "buffer": pdf})
+            open_import = page.get_by_role("button", name=re.compile(r"^导入(笔记)?$")).first
+            open_import.click()
+            extract_option = page.get_by_role("checkbox", name=re.compile("导入后提取知识点"))
+            expect(extract_option).not_to_be_checked()
+            page.get_by_role("button", name="粘贴 / 随手记").click()
+            page.locator("textarea").fill("默认粘贴测试。先保存这段原文。")
             page.get_by_role("button", name="确认导入").click()
             panel = page.get_by_role("region", name="知识点")
+            manual = panel.get_by_role("button", name="提取知识点", exact=True)
+            expect(manual).to_be_visible()
+            self.assertEqual(model.extraction_requests, 0)
+            manual.click()
+            expect(panel.get_by_text("提取完成，本篇暂无独立知识点。")).to_be_visible()
+            self.assertEqual(model.extraction_requests, 1)
+
+            open_import.click()
+            page.get_by_role("button", name=re.compile(r"^文件( \/ 拍照)?$")).click()
+            page.locator('input[type="file"]').first.set_input_files(
+                {"name": "验收手册.pdf", "mimeType": "application/pdf", "buffer": pdf})
+            extract_row = extract_option.locator("xpath=..")
+            extract_row.scroll_into_view_if_needed()
+            expect(extract_row).to_be_in_viewport(ratio=1)
+            expect(extract_option).not_to_be_checked()
+            extract_option.check()
+            page.get_by_role("button", name="确认导入").click()
             expect(panel.get_by_text(TITLE, exact=True)).to_be_visible(timeout=60000)
+            open_import.click()
+            expect(extract_option).not_to_be_checked()
+            page.get_by_role("button", name="取消", exact=True).click()
             if mode == "desktop":
                 page.keyboard.press("Control+k")
             else:

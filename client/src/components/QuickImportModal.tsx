@@ -1,6 +1,7 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   AlertCircle,
+  BookMarked,
   Camera,
   CheckCircle2,
   FileText,
@@ -36,6 +37,7 @@ export function QuickImportModal({
   const [tab, setTab] = useState<'file' | 'paste'>('file');
   const [categoryId, setCategoryId] = useState<string>('');
   const [tagsText, setTagsText] = useState('');
+  const [extractKnowledge, setExtractKnowledge] = useState(false);
   const [autoSummarize, setAutoSummarize] = useState(false);
 
   const [title, setTitle] = useState('');
@@ -53,6 +55,10 @@ export function QuickImportModal({
   const fileInputRef = useRef<HTMLInputElement>(null);
   const folderInputRef = useRef<HTMLInputElement>(null);
   const cameraInputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    if (!open) setExtractKnowledge(false);
+  }, [open]);
 
   if (!open) return null;
 
@@ -140,7 +146,7 @@ export function QuickImportModal({
           categoryId: categoryId || null,
           tags,
           sourceType: 'markdown',
-          extractKnowledge: true,
+          extractKnowledge,
         });
         createdNotes = [note];
       } else {
@@ -150,7 +156,7 @@ export function QuickImportModal({
           return;
         }
         setStatusText('正在解析并保存原文件…');
-        const res = await api.importFiles(selectedFiles, categoryId || null, tags);
+        const res = await api.importFiles(selectedFiles, categoryId || null, tags, { extractKnowledge });
         createdNotes = res.imported;
         if (res.warnings?.length) setWarnings(res.warnings);
       }
@@ -172,6 +178,7 @@ export function QuickImportModal({
       setContent('');
       setSelectedFiles([]);
       setTagsText('');
+      setExtractKnowledge(false);
       if (warnings.length === 0) {
         onClose();
       }
@@ -431,6 +438,26 @@ export function QuickImportModal({
           >
             <input
               type="checkbox"
+              checked={extractKnowledge}
+              onChange={(e) => setExtractKnowledge(e.target.checked)}
+              disabled={loading}
+              className="w-4 h-4 rounded accent-[var(--text-primary)]"
+            />
+            <div className="flex-1">
+              <div className="text-xs font-semibold flex items-center gap-1.5">
+                <BookMarked className="w-3.5 h-3.5" />
+                导入后提取知识点
+              </div>
+              <p className="text-[11px] text-[var(--text-muted)]">使用当前模型生成可单独搜索的条目，附原文出处</p>
+            </div>
+          </label>
+
+          <label
+            className="flex items-center gap-2.5 p-3 rounded-xl border cursor-pointer"
+            style={{ background: 'var(--bg-subtle)', borderColor: 'var(--border-hairline)' }}
+          >
+            <input
+              type="checkbox"
               checked={autoSummarize}
               onChange={(e) => setAutoSummarize(e.target.checked)}
               className="w-4 h-4 rounded accent-[var(--text-primary)]"
@@ -501,6 +528,7 @@ export function QuickImportModal({
 
       <QrScannerModal
         open={scannerOpen}
+        extractKnowledge={extractKnowledge}
         onClose={() => setScannerOpen(false)}
         onCompleted={(res) => {
           onImported(res.notes || []);

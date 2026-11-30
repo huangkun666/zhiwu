@@ -221,7 +221,57 @@ function makePagedPdf(texts, width = 200) {
   return Buffer.from(`${document}trailer\n<< /Size ${offsets.length} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`);
 }
 
-test('long PDF imports extract knowledge automatically and tutor reads the same late page', { timeout: 90000 }, async (t) => {
+test('file and text imports leave knowledge extraction for the user to choose by default', async (t) => {
+  configureTestModel();
+  let extractionRequests = 0;
+  knowledgeReply = ({ messages }) => {
+    extractionRequests++;
+    return knowledgeCompletion(JSON.parse(messages[1].content).blocks);
+  };
+  t.after(() => { knowledgeReply = undefined; });
+  const form = new FormData();
+  form.append('files', new File([knowledgeClause], 'optional.txt', { type: 'text/plain' }));
+  const { imported: [file] } = await request('notes/import', { method: 'POST', body: form, status: 201 });
+  const pasted = await request('notes', { method: 'POST', body: { title: '粘贴测试', content: knowledgeClause }, status: 201 });
+  assert.equal((await request(`notes/${file.id}/knowledge`)).status, 'not_started');
+  assert.equal((await request(`notes/${pasted.id}/knowledge`)).status, 'not_started');
+  assert.equal(extractionRequests, 0);
+
+  await request(`notes/${file.id}/knowledge`, { method: 'POST' });
+  const manual = await waitForKnowledge(() => request(`notes/${file.id}/knowledge`), 'complete');
+  assert.equal(manual.points[0].sources[0].noteId, file.id);
+  const enabled = await request('notes', {
+    method: 'POST', body: { title: '勾选测试', content: knowledgeClause, extractKnowledge: true }, status: 201,
+  });
+  const optedIn = await waitForKnowledge(() => request(`notes/${enabled.id}/knowledge`), 'complete');
+  assert.match(optedIn.points[0].sources[0].params, /part=body/);
+  assert.equal(extractionRequests, 2);
+});
+
+test('re-running OCR leaves knowledge extraction available as a separate action', async (t) => {
+  configureTestModel();
+  const settings = await request('settings');
+  await request('settings', {
+    method: 'PUT',
+    body: { ...settings, providers: settings.providers.map(provider =>
+      provider.id === 'local' ? { ...provider, supportsVision: true } : provider) },
+  });
+  modelReply = () => knowledgeClause;
+  t.after(async () => {
+    modelReply = undefined;
+    await request('settings', { method: 'PUT', body: settings });
+  });
+  const image = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+qv1sAAAAASUVORK5CYII=', 'base64');
+  const form = new FormData();
+  form.append('files', new File([image], 'ocr.png', { type: 'image/png' }));
+  form.append('ocrImages', 'false');
+  const { imported: [note] } = await request('notes/import', { method: 'POST', body: form, status: 201 });
+  const updated = await request(`notes/${note.id}/ocr`, { method: 'POST' });
+  assert.ok(updated.content.includes(knowledgeClause));
+  assert.equal((await request(`notes/${note.id}/knowledge`)).status, 'not_started');
+});
+
+test('opted-in PDF imports extract knowledge and tutor reads the same late page', { timeout: 90000 }, async (t) => {
   configureTestModel();
   const firstBatch = Promise.withResolvers();
   const release = Promise.withResolvers();
@@ -250,6 +300,7 @@ test('long PDF imports extract knowledge automatically and tutor reads the same 
     ? knowledgeClause : `Page ${index + 1}. General instrument setup and stock description for the standard sample.`), 640);
   const form = new FormData();
   form.append('files', new File([pdf], 'instrument-100.pdf', { type: 'application/pdf' }));
+  form.append('extractKnowledge', 'true');
   const { imported: [note] } = await request('notes/import', { method: 'POST', body: form, status: 201 });
   assert.ok(note.source_content.includes(knowledgeClause), 'fixture PDF must preserve the complete last-page clause');
   const endpoint = `notes/${note.id}/knowledge`;
@@ -294,6 +345,7 @@ test('a paused plain text import can resolve verified passage links when retried
   const source = 'Instrument documentation.\n\n' + knowledgeClause;
   const form = new FormData();
   form.append('files', new File([source], 'operation.txt', { type: 'text/plain' }));
+  form.append('extractKnowledge', 'true');
   const { imported: [note] } = await request('notes/import', { method: 'POST', body: form, status: 201 });
   const endpoint = `notes/${note.id}/knowledge`;
   const read = () => request(endpoint);

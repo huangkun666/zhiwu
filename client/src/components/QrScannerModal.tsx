@@ -9,6 +9,7 @@ import { sendBackupToComputer, verifyBackupReceiver } from '../utils/sendBackupT
 interface QrScannerModalProps {
   open: boolean;
   onClose: () => void;
+  extractKnowledge?: boolean;
   onCompleted?: (result: { kind: 'files' | 'sync'; notes?: Note[]; count: number }) => void;
 }
 
@@ -19,7 +20,7 @@ function base64ToFile(base64: string, name: string, mimeType: string): File {
   return new File([bytes], name, { type: mimeType || 'application/octet-stream' });
 }
 
-export function QrScannerModal({ open, onClose, onCompleted }: QrScannerModalProps) {
+export function QrScannerModal({ open, onClose, onCompleted, extractKnowledge }: QrScannerModalProps) {
   const videoRef = useRef<HTMLVideoElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const streamRef = useRef<MediaStream | null>(null);
@@ -96,7 +97,7 @@ export function QrScannerModal({ open, onClose, onCompleted }: QrScannerModalPro
       if (data.kind === 'files' && Array.isArray(data.files) && data.files.length > 0) {
         setBusyText(`已接收 ${data.files.length} 个文件，正在解析导入笔记库...`);
         const fileObjs = data.files.map((f: any) => base64ToFile(f.base64, f.name, f.mimeType));
-        const imp = await api.importFiles(fileObjs);
+        const imp = await api.importFiles(fileObjs, undefined, undefined, { extractKnowledge });
         setDoneMsg(`成功扫码导入 ${imp.imported.length} 篇笔记！`);
         onCompleted?.({ kind: 'files', notes: imp.imported, count: imp.imported.length });
         setTimeout(onClose, 1200);

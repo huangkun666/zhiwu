@@ -5,11 +5,12 @@ import { indexedDB } from 'fake-indexeddb';
 import { createServer } from 'vite';
 import { knowledgeCitation, knowledgeClause, knowledgeCompletion, knowledgeQuestion, knowledgeTitle, waitForKnowledge } from '../../server/test/fixtures/imported-knowledge.mjs';
 
-test('offline import queues knowledge and resolves searches to the original note', { timeout: 90000 }, async () => {
+test('offline import queues knowledge only when requested and can open original sources', { timeout: 90000 }, async () => {
   const oldIndexedDB = Object.getOwnPropertyDescriptor(globalThis, 'indexedDB');
   const oldFileReader = globalThis.FileReader;
   const oldFetch = globalThis.fetch;
   const release = Promise.withResolvers();
+  let extractionRequests = 0;
   Object.defineProperty(globalThis, 'indexedDB', { value: indexedDB, configurable: true });
   globalThis.FileReader = class {
     async readAsDataURL(file) {
@@ -20,6 +21,7 @@ test('offline import queues knowledge and resolves searches to the original note
   globalThis.fetch = async (_url, options) => {
     const { messages } = JSON.parse(options.body);
     if (messages[0].content.startsWith('ZHIWU_KNOWLEDGE')) {
+      extractionRequests++;
       await release.promise;
       return new Response(JSON.stringify({ choices: [{ message: {
         content: knowledgeCompletion(JSON.parse(messages[1].content).blocks),
@@ -39,8 +41,14 @@ test('offline import queues knowledge and resolves searches to the original note
   try {
     const { localApi: api } = await vite.ssrLoadModule('/src/api/localEngine.ts');
     await api.saveSettings({ ...await api.getSettings(), activeProviderId: 'local' });
+    const { imported: [defaultFile] } = await api.importFiles([new File(['普通导入。'], 'default.txt')]);
+    const defaultPaste = await api.createNote({ title: '普通粘贴', content: '保存原文。' });
+    assert.equal((await api.getKnowledge(defaultFile.id)).status, 'not_started');
+    assert.equal((await api.getKnowledge(defaultPaste.id)).status, 'not_started');
+    assert.equal(extractionRequests, 0);
     const text = `${'Ordinary setup procedure. '.repeat(1150)}\n\n# Final section\n\n${knowledgeClause}`;
-    const { imported: [note] } = await api.importFiles([new File([text], 'operation.txt', { type: 'text/plain' })]);
+    const { imported: [note] } = await api.importFiles([new File([text], 'operation.txt', { type: 'text/plain' })],
+      undefined, undefined, { extractKnowledge: true });
     assert.equal(typeof api.getKnowledge, 'function', 'offline import records an extraction task');
     const read = () => api.getKnowledge(note.id);
     assert.equal((await read()).status, 'pending');

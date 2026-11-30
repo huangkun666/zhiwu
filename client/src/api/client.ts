@@ -88,11 +88,12 @@ const serverApi = {
   getTrashedNotes: () => request<TrashedNote[]>('/api/notes/trash'),
   restoreNote: (id: string) => request<{ ok: boolean }>(`/api/notes/trash/${encodeURIComponent(id)}/restore`, { method: 'POST' }),
   permanentlyDeleteNote: (id: string) => request<{ ok: boolean }>(`/api/notes/trash/${encodeURIComponent(id)}`, { method: 'DELETE' }),
-  importFiles: (files: File[], categoryId?: string | null, tags?: string[]) => {
+  importFiles: (files: File[], categoryId?: string | null, tags?: string[], options?: { extractKnowledge?: boolean }) => {
     const fd = new FormData();
     files.forEach((f) => fd.append('files', f));
     if (categoryId) fd.append('categoryId', categoryId);
     if (tags && tags.length) fd.append('tags', JSON.stringify(tags));
+    if (options?.extractKnowledge === true) fd.append('extractKnowledge', 'true');
     return request<{ imported: Note[]; warnings: string[] }>('/api/notes/import', { method: 'POST', body: fd });
   },
   rerunOcr: (id: string) => request<Note>(`/api/notes/${id}/ocr`, { method: 'POST' }),

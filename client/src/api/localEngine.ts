@@ -1391,11 +1391,11 @@ export const localApi = {
       updated_at: now,
     };
     if (selected) s.categories.push(...selected.additions);
-    if (payload.extractKnowledge) note.knowledge_index = startKnowledgeIndex(note);
+    if (payload.extractKnowledge === true) note.knowledge_index = startKnowledgeIndex(note);
     s.notes.unshift(note);
     logStudy(s, 'note_import', note.id);
     const result = await savedNote(s, note, saveState(s));
-    if (payload.extractKnowledge) scheduleLocalKnowledge([id]);
+    if (payload.extractKnowledge === true) scheduleLocalKnowledge([id]);
     return result;
   },
 
@@ -1497,8 +1497,9 @@ export const localApi = {
     return { ok: true };
   },
 
-  async importFiles(files: File[], categoryId?: string | null, tags?: string[]) {
+  async importFiles(files: File[], categoryId?: string | null, tags?: string[], options?: { extractKnowledge?: boolean }) {
     const { settings } = await loadState();
+    const extractKnowledge = options?.extractKnowledge === true;
     const imported: Note[] = [];
     const warnings: string[] = [];
     for (const f of files) {
@@ -1524,7 +1525,7 @@ export const localApi = {
           created_at: now,
           updated_at: now,
         };
-        note.knowledge_index = startKnowledgeIndex(note);
+        if (extractKnowledge) note.knowledge_index = startKnowledgeIndex(note);
         imported.push(note);
       } catch (e: any) {
         warnings.push(`${f.name}：${e.message || '解析失败'}`);
@@ -1541,7 +1542,7 @@ export const localApi = {
       logStudy(s, 'note_import', note.id);
     }
     await saveState(s);
-    scheduleLocalKnowledge(imported.map(note => note.id));
+    if (extractKnowledge) scheduleLocalKnowledge(imported.map(note => note.id));
     return { imported: imported.map((note) => enrichNote(s, note)), warnings };
   },
 
@@ -1560,10 +1561,7 @@ export const localApi = {
     }
     n.content = ocrText;
     n.summary = null; // clear stale error summary after re-OCR
-    n.knowledge_index = startKnowledgeIndex(n);
-    const result = await saveNoteText(s, n);
-    scheduleLocalKnowledge([id]);
-    return result;
+    return saveNoteText(s, n);
   },
 
   async summarizeNote(id: string, applyMeta = true): Promise<Note> {
